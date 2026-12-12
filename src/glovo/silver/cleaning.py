@@ -15,8 +15,6 @@ def city_key(column: Column) -> Column:
     return F.lower(F.trim(F.translate(column, POLISH, ASCII)))
 
 
-
-
 def clean_price(column: Column) -> Column:
     """Turn a messy price text into a decimal number with 2 decimals.
 
