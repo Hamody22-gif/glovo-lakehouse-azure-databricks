@@ -1,7 +1,8 @@
+from decimal import Decimal
+
 import pytest
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
-from decimal import Decimal
 
 from glovo.silver.cleaning import city_key, clean_price
 
