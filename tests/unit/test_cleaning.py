@@ -30,4 +30,3 @@ def test_clean_price_handles_every_format(spark):
     )
     result = [row[0] for row in df.select(clean_price(df["price"])).collect()]
     assert result == [Decimal("12.50"), Decimal("8.53"), Decimal("15.00"), Decimal("51.76"), None]
-    
