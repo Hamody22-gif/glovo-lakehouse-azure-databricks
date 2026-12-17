@@ -1,0 +1,121 @@
+# Orchestration job for the Glovo lakehouse: Bronze -> Silver -> Gold.
+# Silver tasks run in sequence because they all write to silver.quarantine;
+# the three Gold dimension tasks run in parallel (they write different tables).
+variables:
+  repo_root:
+    description: Workspace path of the Git folder that holds this repository
+    default: /Workspace/Users/<your-user>/glovo-lakehouse-azure-databricks
+
+resources:
+  jobs:
+    glovo_pipeline:
+      name: glovo_pipeline
+      description: Full lakehouse refresh - Auto Loader ingestion, Silver cleaning and quarantine, Gold star schema and marts.
+      tags:
+        project: glovo-lakehouse
+        layer: bronze-silver-gold
+      max_concurrent_runs: 1        # two runs at once would race on the same Delta tables
+      queue:
+        enabled: true               # extra runs wait instead of being skipped
+      timeout_seconds: 3600         # stop a stuck run after 1 hour
+      email_notifications:
+        on_failure:
+          - your-email@example.com
+      performance_target: STANDARD  # serverless standard mode: cheaper, slightly slower start
+
+      tasks:
+        # ---------- Bronze ----------
+        - task_key: bronze_ingestion
+          notebook_task:
+            notebook_path: ${var.repo_root}/notebooks/01_bronze/01_bronze_ingestion
+            source: WORKSPACE
+
+        # ---------- Silver (in sequence: shared quarantine table) ----------
+        - task_key: silver_cities_cuisine
+          depends_on: [{task_key: bronze_ingestion}]
+          notebook_task:
+            notebook_path: ${var.repo_root}/notebooks/02_silver/01_silver_cities_cuisine
+            source: WORKSPACE
+
+        - task_key: silver_restaurants
+          depends_on: [{task_key: silver_cities_cuisine}]
+          notebook_task:
+            notebook_path: ${var.repo_root}/notebooks/02_silver/02_silver_restaurants
+            source: WORKSPACE
+
+        - task_key: silver_couriers
+          depends_on: [{task_key: silver_restaurants}]
+          notebook_task:
+            notebook_path: ${var.repo_root}/notebooks/02_silver/03_silver-couriers
+            source: WORKSPACE
+
+        - task_key: silver_customers
+          depends_on: [{task_key: silver_couriers}]
+          notebook_task:
+            notebook_path: ${var.repo_root}/notebooks/02_silver/04_silver_customers
+            source: WORKSPACE
+
+        - task_key: silver_menu_items
+          depends_on: [{task_key: silver_customers}]
+          notebook_task:
+            notebook_path: ${var.repo_root}/notebooks/02_silver/05_silver_menu_items
+            source: WORKSPACE
+
+        - task_key: silver_orders
+          depends_on: [{task_key: silver_menu_items}]
+          notebook_task:
+            notebook_path: ${var.repo_root}/notebooks/02_silver/06_silver_orders
+            source: WORKSPACE
+
+        - task_key: silver_order_items
+          depends_on: [{task_key: silver_orders}]
+          notebook_task:
+            notebook_path: ${var.repo_root}/notebooks/02_silver/07_silver_order_items
+            source: WORKSPACE
+
+        - task_key: silver_payments
+          depends_on: [{task_key: silver_order_items}]
+          notebook_task:
+            notebook_path: ${var.repo_root}/notebooks/02_silver/08_silver_payments
+            source: WORKSPACE
+
+        - task_key: silver_reviews
+          depends_on: [{task_key: silver_payments}]
+          notebook_task:
+            notebook_path: ${var.repo_root}/notebooks/02_silver/09_silver_reviews
+            source: WORKSPACE
+
+        # ---------- Gold dimensions (in parallel) ----------
+        - task_key: gold_dim_date
+          depends_on: [{task_key: silver_reviews}]
+          notebook_task:
+            notebook_path: ${var.repo_root}/notebooks/03_gold/01_gold_dim_date
+            source: WORKSPACE
+
+        - task_key: gold_dimensions
+          depends_on: [{task_key: silver_reviews}]
+          notebook_task:
+            notebook_path: ${var.repo_root}/notebooks/03_gold/02_gold_dimensions
+            source: WORKSPACE
+
+        - task_key: gold_dim_restaurant
+          depends_on: [{task_key: silver_reviews}]
+          notebook_task:
+            notebook_path: ${var.repo_root}/notebooks/03_gold/03_gold_dim_restaurant_scd2
+            source: WORKSPACE
+
+        # ---------- Gold facts and marts ----------
+        - task_key: gold_facts
+          depends_on:
+            - task_key: gold_dim_date
+            - task_key: gold_dimensions
+            - task_key: gold_dim_restaurant
+          notebook_task:
+            notebook_path: ${var.repo_root}/notebooks/03_gold/04_gold_facts
+            source: WORKSPACE
+
+        - task_key: gold_marts
+          depends_on: [{task_key: gold_facts}]
+          notebook_task:
+            notebook_path: ${var.repo_root}/notebooks/03_gold/05_gold_marts
+            source: WORKSPACE
